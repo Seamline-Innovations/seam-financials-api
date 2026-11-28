@@ -5,18 +5,34 @@
 set -euo pipefail
 host=${1:?usage: set-password.sh DROPLET_IP [USERNAME]}
 user=${2:-admin}
-read -rs "pw?New password for '$user' (12+ characters): "; echo
+echo "Password rules: 12-50 characters, an uppercase letter, a lowercase letter, a digit, a special character, no spaces, no character twice in a row."
+read -rs "pw?New password for '$user': "; echo
 read -rs "again?Again: "; echo
 [[ $pw == "$again" ]] || { echo "They differ."; exit 1; }
-(( ${#pw} >= 12 )) || { echo "Fewer than 12 characters."; exit 1; }
+# Fineract's password policy, checked here so nothing is sent when it would be refused.
+repeats() { local i; for (( i = 1; i < ${#1}; i++ )); do [[ ${1[i]} == ${1[i+1]} ]] && return 0; done; return 1; }
+if (( ${#pw} < 12 || ${#pw} > 50 )) || [[ $pw != *[A-Z]* || $pw != *[a-z]* || $pw != *[0-9]* || $pw != *[^A-Za-z0-9]* || $pw == *" "* ]] \
+   || repeats "$pw"; then
+  echo "Fineract needs 12-50 characters with an uppercase letter, a lowercase letter, a digit and a special character,"
+  echo "no spaces, and no character twice in a row (e.g. 'ss' or '11'). Nothing was changed."
+  exit 1
+fi
 # First, while Fineract's default sign-in still works: the services' own account (M-Pesa callbacks post with it). Its password is
 # generated on the droplet and kept only in the Kubernetes secret seamfin-service-account.
 ssh root@$host 'bash -s' <<'REMOTE'
 set -euo pipefail
 k() { k3s kubectl -n seamfinancials "$@"; }
 if k get secret seamfin-service-account >/dev/null 2>&1; then echo "Service account already set up."; exit 0; fi
-pw=$(openssl rand -hex 24)
-body=$(printf '{"username":"seam-services","firstname":"Seam","lastname":"Services","email":"services@seamfinancials.invalid","officeId":1,"roles":[1],"sendPasswordToEmail":false,"passwordNeverExpires":true,"password":"%s","repeatPassword":"%s"}' "$pw" "$pw")
+# Fineract's policy: 12-50 characters, upper, lower, digit and special character, no spaces, no character twice in a row.
+pw=$(python3 -I -c '
+import secrets, string
+sets = [string.ascii_uppercase, string.ascii_lowercase, string.digits, "!#%+-.=@^_~"]
+alphabet = "".join(sets)
+while True:
+    p = "".join(secrets.choice(alphabet) for _ in range(32))
+    if all(any(c in s for c in p) for s in sets) and all(a != b for a, b in zip(p, p[1:])):
+        print(p); break')
+body=$(PW="$pw" python3 -I -c 'import json, os; p = os.environ["PW"]; print(json.dumps({"username": "seam-services", "firstname": "Seam", "lastname": "Services", "email": "services@seamfinancials.invalid", "officeId": 1, "roles": [1], "sendPasswordToEmail": False, "passwordNeverExpires": True, "password": p, "repeatPassword": p}))')
 printf '%s' "$body" | k exec -i deploy/web -- curl -sS -f -o /dev/null -X POST -u mifos:password \
   -H 'Fineract-Platform-TenantId: default' -H 'Content-Type: application/json' --data-binary @- \
   http://fineract:8080/fineract-provider/api/v1/users
