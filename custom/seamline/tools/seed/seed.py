@@ -980,6 +980,15 @@ class Seeder:
         self.journal(refs, "SEED-OPENING-BALANCES", start, "Opening balances brought forward from the previous system",
                      debits, credits)
 
+    def opening_adjustment(self, refs, start):
+        # Part of the Co-operative Bank shareholding (1400) was held as Government securities at changeover. Investments
+        # in other institutions are deducted from core capital (SASRA Form 1, line 1.1.9), so without this the demo
+        # SACCO's core capital falls below the KES 10 million minimum (reg. 9(a)). A separate entry, so a database seeded
+        # before it gains only this entry on a re-run.
+        self.journal(refs, "SEED-OPENING-ADJUSTMENT", start,
+                     "Opening balances: Government securities held at changeover, reclassified from investment shares",
+                     [("1200", 3500000)], [("1400", 3500000)])
+
     def monthly_entries(self, refs, start):
         r = random.Random(f"{SEED}-opex")
         month = start.replace(day=1)
@@ -1129,6 +1138,7 @@ def main():
         refs = s.existing_refs()
         start = min(m.join for m in members).replace(day=1)
         s.opening_balances(refs, start)
+        s.opening_adjustment(refs, start)
 
         def member_history(m):
             s.savings_history(m.bdep_id, m.bdep_txns, m.emp_code)
@@ -1230,7 +1240,7 @@ def gl_summary(api):
         f"surplus to date {surplus:,.0f}")
     log(f"  liquid assets {liquid:,.0f}; liquidity ratio {liquid / (deposits + short_term) * 100:.1f}% "
         f"(liquid / all deposits + short-term liabilities)")
-    log(f"  core capital {core:,.0f} = {core / assets * 100:.1f}% of assets, {core / deposits * 100:.1f}% of deposits; "
+    log(f"  core capital before SASRA deductions (see the SASRA Returns screen for Form 1) {core:,.0f} = {core / assets * 100:.1f}% of assets, {core / deposits * 100:.1f}% of deposits; "
         f"institutional capital {institutional / assets * 100:.1f}% of assets")
 
 
