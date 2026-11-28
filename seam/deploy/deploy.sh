@@ -15,11 +15,11 @@ mkdir -p ~/.ssh/cm
 kc() { "${ssh_[@]}" k3s kubectl "${(q)@}"; }
 
 if [[ "${2:-}" != --no-build ]]; then
-  echo "Building the Fineract image (linux/amd64)"
+  echo "Building Fineract with the Seam Financials custom modules (linux/amd64)"
   JAVA_HOME=${JAVA_HOME_25:-/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home} \
-    ./gradlew --no-daemon -q :fineract-provider:jibBuildTar -Djib.arch=amd64 -x test -x check \
+    ./gradlew --no-daemon -q :custom:docker:jibBuildTar -Djib.arch=amd64 -x test -x check \
     -Porg.gradle.java.installations.paths=${JAVA_HOME_25:-/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home}
-  docker load -q -i fineract-provider/build/jib-image.tar | awk '{print $NF}' | head -1 | xargs -I{} docker tag {} seamfin-api:demo
+  docker load -q -i custom/docker/build/jib-image.tar | awk '{print $NF}' | head -1 | xargs -I{} docker tag {} seamfin-api:demo
   echo "Building the web app"
   (cd $webapp && python3 -I seam/rebrand.py && NODE_OPTIONS=--max-old-space-size=8192 npx ng build --configuration production --output-path=dist-seam >/dev/null)
   rm -rf seam/deploy/web/browser && cp -R $webapp/dist-seam/browser seam/deploy/web/browser
