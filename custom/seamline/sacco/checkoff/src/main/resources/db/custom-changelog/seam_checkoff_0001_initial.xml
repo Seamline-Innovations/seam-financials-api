@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.1.xsd">
+    <!-- Seam Financials check-off: demand schedules sent to employers, remittance batches received, allocations and postings. -->
+    <changeSet author="seamline" id="seam-checkoff-1">
+        <createTable tableName="seam_checkoff_demand_schedule">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="employer_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="employer_code" type="VARCHAR(50)"/>
+            <column name="employer_name" type="VARCHAR(200)"/>
+            <column name="demand_month" type="DATE"><constraints nullable="false"/></column>
+            <column name="generated_at" type="TIMESTAMP"><constraints nullable="false"/></column>
+            <column name="generated_by" type="VARCHAR(100)"/>
+        </createTable>
+        <addUniqueConstraint tableName="seam_checkoff_demand_schedule" columnNames="employer_id, demand_month" constraintName="uq_seam_checkoff_demand_month"/>
+
+        <createTable tableName="seam_checkoff_demand_line">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="schedule_id" type="BIGINT"><constraints nullable="false" foreignKeyName="fk_seam_checkoff_dl_schedule" references="seam_checkoff_demand_schedule(id)" deleteCascade="true"/></column>
+            <column name="client_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="payroll_number" type="VARCHAR(60)"/>
+            <column name="member_number" type="VARCHAR(100)"/>
+            <column name="member_name" type="VARCHAR(200)"/>
+            <column name="deposit" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="deposit_account_id" type="BIGINT"/>
+            <column name="deposit_account_no" type="VARCHAR(30)"/>
+            <column name="shares" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="share_account_id" type="BIGINT"/>
+            <column name="share_account_no" type="VARCHAR(30)"/>
+            <column name="share_price" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="loan_instalments" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="loan_arrears" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="total" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+        </createTable>
+        <createIndex tableName="seam_checkoff_demand_line" indexName="ix_seam_checkoff_dl_schedule"><column name="schedule_id"/></createIndex>
+
+        <createTable tableName="seam_checkoff_demand_loan">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="line_id" type="BIGINT"><constraints nullable="false" foreignKeyName="fk_seam_checkoff_dloan_line" references="seam_checkoff_demand_line(id)" deleteCascade="true"/></column>
+            <column name="loan_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="account_no" type="VARCHAR(30)"/>
+            <column name="product" type="VARCHAR(100)"/>
+            <column name="disbursed_on" type="DATE"/>
+            <column name="instalment" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="arrears" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+        </createTable>
+        <createIndex tableName="seam_checkoff_demand_loan" indexName="ix_seam_checkoff_dloan_line"><column name="line_id"/></createIndex>
+
+        <createTable tableName="seam_checkoff_batch">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="reference" type="VARCHAR(60)"><constraints nullable="false" unique="true" uniqueConstraintName="uq_seam_checkoff_batch_ref"/></column>
+            <column name="employer_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="employer_code" type="VARCHAR(50)"/>
+            <column name="employer_name" type="VARCHAR(200)"/>
+            <column name="demand_month" type="DATE"><constraints nullable="false"/></column>
+            <column name="remittance_date" type="DATE"><constraints nullable="false"/></column>
+            <column name="demand_schedule_id" type="BIGINT"/>
+            <column name="file_name" type="VARCHAR(260)"/>
+            <column name="file_sha256" type="VARCHAR(64)"/>
+            <column name="uploaded_at" type="TIMESTAMP"><constraints nullable="false"/></column>
+            <column name="uploaded_by" type="VARCHAR(100)"/>
+            <column name="status" type="VARCHAR(30)"><constraints nullable="false"/></column>
+            <column name="posting_lock_until" type="TIMESTAMP"/>
+            <column name="last_posted_at" type="TIMESTAMP"/>
+        </createTable>
+        <createIndex tableName="seam_checkoff_batch" indexName="ix_seam_checkoff_batch_employer"><column name="employer_id"/><column name="demand_month"/></createIndex>
+
+        <createTable tableName="seam_checkoff_line">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="batch_id" type="BIGINT"><constraints nullable="false" foreignKeyName="fk_seam_checkoff_line_batch" references="seam_checkoff_batch(id)" deleteCascade="true"/></column>
+            <column name="line_no" type="INT"><constraints nullable="false"/></column>
+            <column name="payroll_number" type="VARCHAR(60)"/>
+            <column name="amount" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="status" type="VARCHAR(30)"><constraints nullable="false"/></column>
+            <column name="client_id" type="BIGINT"/>
+            <column name="member_number" type="VARCHAR(100)"/>
+            <column name="member_name" type="VARCHAR(200)"/>
+            <column name="demanded" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="unallocated" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="note" type="VARCHAR(500)"/>
+        </createTable>
+        <addUniqueConstraint tableName="seam_checkoff_line" columnNames="batch_id, line_no" constraintName="uq_seam_checkoff_line_no"/>
+
+        <createTable tableName="seam_checkoff_allocation">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="line_id" type="BIGINT"><constraints nullable="false" foreignKeyName="fk_seam_checkoff_alloc_line" references="seam_checkoff_line(id)" deleteCascade="true"/></column>
+            <column name="seq" type="INT"><constraints nullable="false"/></column>
+            <column name="kind" type="VARCHAR(20)"><constraints nullable="false"/></column>
+            <column name="target" type="VARCHAR(20)"><constraints nullable="false"/></column>
+            <column name="account_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="account_no" type="VARCHAR(30)"/>
+            <column name="label" type="VARCHAR(120)"/>
+            <column name="demanded" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="amount" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+        </createTable>
+        <createIndex tableName="seam_checkoff_allocation" indexName="ix_seam_checkoff_alloc_line"><column name="line_id"/></createIndex>
+
+        <createTable tableName="seam_checkoff_posting">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="line_id" type="BIGINT"><constraints nullable="false" foreignKeyName="fk_seam_checkoff_post_line" references="seam_checkoff_line(id)" deleteCascade="true"/></column>
+            <column name="seq" type="INT"><constraints nullable="false"/></column>
+            <column name="target" type="VARCHAR(20)"><constraints nullable="false"/></column>
+            <column name="account_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="account_no" type="VARCHAR(30)"/>
+            <column name="amount" type="DECIMAL(19,6)" defaultValueNumeric="0"/>
+            <column name="shares" type="BIGINT" defaultValueNumeric="0"/>
+            <column name="receipt" type="VARCHAR(100)"><constraints nullable="false" unique="true" uniqueConstraintName="uq_seam_checkoff_receipt"/></column>
+            <column name="status" type="VARCHAR(20)"><constraints nullable="false"/></column>
+            <column name="attempt" type="INT" defaultValueNumeric="1"><constraints nullable="false"/></column>
+            <column name="purchase_id" type="BIGINT"/>
+            <column name="fineract_txn_id" type="BIGINT"/>
+            <column name="error" type="VARCHAR(1000)"/>
+            <column name="posted_at" type="TIMESTAMP"/>
+            <column name="posted_by" type="VARCHAR(100)"/>
+        </createTable>
+        <createIndex tableName="seam_checkoff_posting" indexName="ix_seam_checkoff_post_line"><column name="line_id"/></createIndex>
+    </changeSet>
+
+    <changeSet author="seamline" id="seam-checkoff-2">
+        <comment>Permissions: READ_SEAM_CHECKOFF (screens, schedules, reconciliation) and POST_SEAM_CHECKOFF (upload, post, discard).</comment>
+        <insert tableName="m_permission">
+            <column name="grouping" value="portfolio"/>
+            <column name="code" value="READ_SEAM_CHECKOFF"/>
+            <column name="entity_name" value="SEAM_CHECKOFF"/>
+            <column name="action_name" value="READ"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+        <insert tableName="m_permission">
+            <column name="grouping" value="portfolio"/>
+            <column name="code" value="POST_SEAM_CHECKOFF"/>
+            <column name="entity_name" value="SEAM_CHECKOFF"/>
+            <column name="action_name" value="POST"/>
+            <column name="can_maker_checker" valueBoolean="false"/>
+        </insert>
+    </changeSet>
+</databaseChangeLog>
