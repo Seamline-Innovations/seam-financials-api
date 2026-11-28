@@ -67,7 +67,8 @@ jib {
         implementation project(':fineract-provider')
         // NOTE: dynamically load all custom modules
         file("${rootDir}/custom").eachDir { companyDir ->
-            if('build' != companyDir.name && 'docker' != companyDir.name) {
+            // Seam Financials: Apache's example modules (custom/acme) stay in the source tree but never in the image.
+            if('build' != companyDir.name && 'docker' != companyDir.name && 'acme' != companyDir.name) {
                 file("${rootDir}/custom/${companyDir.name}").eachDir { categoryDir ->
                     if('build' != categoryDir.name) {
                         file("${rootDir}/custom/${companyDir.name}/${categoryDir.name}").eachDir { moduleDir ->

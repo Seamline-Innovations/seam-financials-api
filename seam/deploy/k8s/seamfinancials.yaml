@@ -74,6 +74,8 @@ metadata:
   namespace: seamfinancials
 spec:
   replicas: 1
+  # A first start that migrates the database can take up to the startup probe's 15 minutes.
+  progressDeadlineSeconds: 1800
   strategy: { type: Recreate }
   selector: { matchLabels: { app: fineract } }
   template:
