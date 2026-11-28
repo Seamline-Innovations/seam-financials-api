@@ -154,7 +154,7 @@ public class DarajaClient {
         body.put("Amount", amount.setScale(0, RoundingMode.CEILING).longValueExact());
         body.put("Msisdn", msisdn);
         body.put("BillRefNumber", billReference);
-        JsonObject answer = post("mpesa/c2b/v1/simulate", body);
+        JsonObject answer = post("mpesa/c2b/v2/simulate", body);
         String code = text(answer, "ResponseCode");
         if (!code.isEmpty() && !"0".equals(code)) {
             throw new DarajaException(code, text(answer, "ResponseDescription"), false, false);
