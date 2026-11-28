@@ -35,3 +35,6 @@ gradleExp/
 .java-version
 
 .windsurf/
+
+# Seam Financials deploy build context
+/seam/deploy/web/browser

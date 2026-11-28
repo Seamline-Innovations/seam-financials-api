@@ -1,0 +1,16 @@
+# Applied only after the demo administrator's password is set (deploy.sh), so the default sign-in is never public.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: seamfinancials
+  namespace: seamfinancials
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: le
+spec:
+  rules:
+    - host: financials-demo.seamlineinnovations.com
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: web, port: { number: 80 } } } }

@@ -1,0 +1,170 @@
+# Seam Financials demonstration on the shared k3s demo droplet (same arrangement as the other products' demos):
+# synthetic data only, never a client's. Namespace seamfinancials; PostgreSQL on the droplet's disk; HTTPS from k3s's
+# Traefik (resolver `le`). Applied by seam/deploy/deploy.sh. Secrets are made on the droplet by deploy.sh, never here.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: seamfinancials
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-init
+  namespace: seamfinancials
+data:
+  01-init.sh: |
+    set -e
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<-EOSQL
+      CREATE USER fineract WITH PASSWORD '$FINERACT_DB_PASS';
+      CREATE DATABASE fineract_tenants OWNER fineract;
+      CREATE DATABASE fineract_default OWNER fineract;
+    EOSQL
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db
+  namespace: seamfinancials
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: seamfinancials
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: db } }
+  template:
+    metadata: { labels: { app: db } }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18.3
+          env:
+            - { name: POSTGRES_USER, value: postgres }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: seamfin-secrets, key: postgres-password } } }
+            - { name: FINERACT_DB_PASS, valueFrom: { secretKeyRef: { name: seamfin-secrets, key: fineract-db-password } } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe: { exec: { command: [pg_isready, -U, postgres] }, periodSeconds: 5 }
+          resources: { requests: { memory: 256Mi, cpu: 100m }, limits: { memory: 768Mi } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+      volumes:
+        - { name: data, persistentVolumeClaim: { claimName: db } }
+        - { name: init, configMap: { name: db-init } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: db, namespace: seamfinancials }
+spec: { selector: { app: db }, ports: [{ port: 5432 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fineract
+  namespace: seamfinancials
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: fineract } }
+  template:
+    metadata: { labels: { app: fineract } }
+    spec:
+      containers:
+        - name: fineract
+          image: seamfin-api:demo
+          imagePullPolicy: Never
+          env:
+            - { name: FINERACT_SERVER_SSL_ENABLED, value: "false" }
+            - { name: FINERACT_SERVER_PORT, value: "8080" }
+            - { name: FINERACT_NODE_ID, value: "1" }
+            - { name: FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME, value: org.postgresql.Driver }
+            - { name: FINERACT_HIKARI_JDBC_URL, value: "jdbc:postgresql://db:5432/fineract_tenants" }
+            - { name: FINERACT_HIKARI_USERNAME, value: fineract }
+            - { name: FINERACT_HIKARI_PASSWORD, valueFrom: { secretKeyRef: { name: seamfin-secrets, key: fineract-db-password } } }
+            - { name: FINERACT_HIKARI_MINIMUM_IDLE, value: "2" }
+            - { name: FINERACT_HIKARI_MAXIMUM_POOL_SIZE, value: "10" }
+            - { name: FINERACT_DEFAULT_TENANTDB_HOSTNAME, value: db }
+            - { name: FINERACT_DEFAULT_TENANTDB_PORT, value: "5432" }
+            - { name: FINERACT_DEFAULT_TENANTDB_UID, value: fineract }
+            - { name: FINERACT_DEFAULT_TENANTDB_PWD, valueFrom: { secretKeyRef: { name: seamfin-secrets, key: fineract-db-password } } }
+            - { name: FINERACT_DEFAULT_TENANTDB_NAME, value: fineract_default }
+            - { name: FINERACT_DEFAULT_TENANTDB_IDENTIFIER, value: default }
+            - { name: FINERACT_DEFAULT_TENANTDB_DESCRIPTION, value: "Seam Financials Demo" }
+            - { name: FINERACT_DEFAULT_TENANTDB_TIMEZONE, value: Africa/Nairobi }
+            - { name: FINERACT_DEFAULT_TENANTDB_CONN_PARAMS, value: "" }
+            - { name: FINERACT_DEFAULT_MASTER_PASSWORD, valueFrom: { secretKeyRef: { name: seamfin-secrets, key: master-password } } }
+            - { name: FINERACT_MANAGEMENT_ENDPOINT_WEB_EXPOSURE_INCLUDE, value: "health,info" }
+            - { name: FINERACT_CONTENT_FILESYSTEM_ROOT_FOLDER, value: /tmp }
+            - name: JAVA_TOOL_OPTIONS
+              value: >-
+                -Xmx1200m -XX:+UseContainerSupport -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+                --add-exports=java.naming/com.sun.jndi.ldap=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED
+                --add-opens=java.base/java.lang.invoke=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED
+                --add-opens=java.base/java.security=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED
+                --add-opens=java.management/javax.management=ALL-UNNAMED --add-opens=java.naming/javax.naming=ALL-UNNAMED
+          ports: [{ containerPort: 8080 }]
+          startupProbe:
+            httpGet: { path: /fineract-provider/actuator/health, port: 8080 }
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /fineract-provider/actuator/health, port: 8080 }
+            periodSeconds: 15
+          resources: { requests: { memory: 1Gi, cpu: 200m }, limits: { memory: 1700Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fineract, namespace: seamfinancials }
+spec: { selector: { app: fineract }, ports: [{ port: 8080 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: seamfinancials
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      containers:
+        - name: web
+          image: seamfin-web:demo
+          imagePullPolicy: Never
+          env:
+            - { name: FINERACT_API_URLS, value: "https://financials-demo.seamlineinnovations.com" }
+            - { name: FINERACT_API_URL, value: "https://financials-demo.seamlineinnovations.com" }
+            - { name: FINERACT_API_PROVIDER, value: /fineract-provider/api }
+            - { name: FINERACT_API_VERSION, value: /v1 }
+            - { name: FINERACT_API_ACTUATOR, value: /fineract-provider }
+            - { name: FINERACT_PLATFORM_TENANT_IDENTIFIER, value: default }
+            - { name: FINERACT_PLATFORM_TENANTS_IDENTIFIER, value: default }
+            - { name: MIFOS_DEFAULT_LANGUAGE, value: en-US }
+            - { name: MIFOS_SUPPORTED_LANGUAGES, value: "en-US,sw-SW" }
+            - { name: MIFOS_DEFAULT_FORMAT_DATE, value: "dd MMMM yyyy" }
+            - { name: MIFOS_ALLOW_SERVER_SWITCH_SELECTOR, value: "false" }
+            - { name: MIFOS_DISPLAY_BACKEND_INFO, value: "false" }
+            - { name: MIFOS_DISPLAY_TENANT_SELECTOR, value: "false" }
+            - { name: MIFOS_PRODUCTION_MODE, value: "true" }
+            - { name: MIFOS_INTERBANK_TRANSFERS_ENABLED, value: "false" }
+            - { name: MIFOS_REMITTANCE_ENABLED, value: "false" }
+            - { name: MIFOS_ENABLE_COPILOT, value: "false" }
+          ports: [{ containerPort: 80 }]
+          readinessProbe: { httpGet: { path: /, port: 80 }, periodSeconds: 10 }
+          resources: { requests: { memory: 32Mi, cpu: 20m }, limits: { memory: 128Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: seamfinancials }
+spec: { selector: { app: web }, ports: [{ port: 80 }] }

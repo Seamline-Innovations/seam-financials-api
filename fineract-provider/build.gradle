@@ -344,7 +344,8 @@ jib {
         image = 'azul/zulu-openjdk-alpine:25-jre-headless'
         platforms {
             platform {
-                architecture = System.getProperty("os.arch").equals("aarch64")?"arm64":"amd64"
+                // Seam Financials: -Djib.arch=amd64 builds for the servers from an arm64 Mac.
+                architecture = System.getProperty("jib.arch") ?: (System.getProperty("os.arch").equals("aarch64")?"arm64":"amd64")
                 os = 'linux'
             }
         }
