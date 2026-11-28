@@ -83,6 +83,9 @@ spec:
         - name: fineract
           image: seamfin-api:demo
           imagePullPolicy: Never
+          # Daraja sandbox settings (seam/deploy/set-mpesa-credentials.sh); without them M-Pesa runs in Simulator mode.
+          envFrom:
+            - secretRef: { name: seamfin-mpesa, optional: true }
           env:
             - { name: FINERACT_SERVER_SSL_ENABLED, value: "false" }
             - { name: FINERACT_SERVER_PORT, value: "8080" }
