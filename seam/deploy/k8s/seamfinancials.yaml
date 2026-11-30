@@ -165,6 +165,8 @@ spec:
             - { name: MIFOS_INTERBANK_TRANSFERS_ENABLED, value: "false" }
             - { name: MIFOS_REMITTANCE_ENABLED, value: "false" }
             - { name: MIFOS_ENABLE_COPILOT, value: "false" }
+            # Demo only: no idle sign-out (the app default is 5 minutes). Production keeps a timeout.
+            - { name: MIFOS_SESSION_IDLE_TIMEOUT, value: "0" }
           ports: [{ containerPort: 80 }]
           readinessProbe: { httpGet: { path: /, port: 80 }, periodSeconds: 10 }
           resources: { requests: { memory: 32Mi, cpu: 20m }, limits: { memory: 128Mi } }
