@@ -167,6 +167,8 @@ spec:
             - { name: MIFOS_ENABLE_COPILOT, value: "false" }
             # Demo only: no idle sign-out (the app default is 5 minutes). Production keeps a timeout.
             - { name: MIFOS_SESSION_IDLE_TIMEOUT, value: "0" }
+            # Demo: "Keep me signed in on this device" (ticked by default): the sign-in survives new tabs and browser restarts.
+            - { name: MIFOS_ENABLE_REMEMBER_ME, value: "true" }
           ports: [{ containerPort: 80 }]
           readinessProbe: { httpGet: { path: /, port: 80 }, periodSeconds: 10 }
           resources: { requests: { memory: 32Mi, cpu: 20m }, limits: { memory: 128Mi } }
