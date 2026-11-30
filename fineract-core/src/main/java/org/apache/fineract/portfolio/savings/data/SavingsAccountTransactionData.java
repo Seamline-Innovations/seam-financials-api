@@ -455,6 +455,26 @@ public class SavingsAccountTransactionData implements Serializable {
         return EndOfDayBalance.from(getTransactionDate(), openingBalance, endOfDayBalance, this.balanceNumberOfDays);
     }
 
+    /**
+     * Seam Financials: the end-of-day balance built from the opening balance and this transaction's amount, as
+     * SavingsAccountTransactionDetailsForPostingPeriod#toEndOfDayBalance does for a manual "post interest". The stored
+     * running balance includes interest already posted, while the interest calculation adds interest of earlier posting
+     * periods itself (compounding), so reading the running balance counted posted interest twice from the first
+     * transaction after the posting date. The Post Interest For Savings job then found a different amount from the one
+     * the account had posted, reversed that posting and posted a larger one. Only for accounts without an overdraft,
+     * whose interest calculation always gets the full list of transactions.
+     */
+    public EndOfDayBalance toEndOfDayBalanceFromAmount(final Money openingBalance) {
+        Money endOfDayBalance = openingBalance.copy();
+        if (isDeposit() || isDividendPayoutAndNotReversed()) {
+            endOfDayBalance = openingBalance.plus(getAmount());
+        } else if (isWithdrawal() || isChargeTransactionAndNotReversed()) {
+            endOfDayBalance = openingBalance.isGreaterThanZero() ? openingBalance.minus(getAmount())
+                    : Money.of(openingBalance.getCurrency(), this.runningBalance);
+        }
+        return EndOfDayBalance.from(getTransactionDate(), openingBalance, endOfDayBalance, this.balanceNumberOfDays);
+    }
+
     public EndOfDayBalance toEndOfDayBalanceDates(final Money openingBalance, LocalDateInterval date) {
         final MonetaryCurrency currency = openingBalance.getCurrency();
         Money endOfDayBalance = Money.of(currency, this.runningBalance);

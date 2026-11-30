@@ -729,6 +729,12 @@ public class SavingsAccountWritePlatformServiceJpaRepositoryImpl implements Savi
                 accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForOverdraftPorfolio());
                 accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForInterestReceivable());
             }
+        } else if (transactionType.isInterestPosting() && savingsAccountData.isCashBasedAccountingEnabledOnSavingsProduct()) {
+            // Seam Financials: a cash-based product has no Interest Payable mapping. It expenses interest when it
+            // is posted, Dr Interest on Savings / Cr Savings Control, as CashBasedAccountingProcessorForSavings does
+            // for a manual posting (upstream FINERACT-2705).
+            accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForInterestOnSavings());
+            accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForSavingsControl());
         } else {
             accountTransaction.setAccountDebit(savingsAccountData.getGlAccountIdForInterestPayable());
             accountTransaction.setAccountCredit(savingsAccountData.getGlAccountIdForSavingsControl());

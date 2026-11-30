@@ -30,7 +30,9 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -41,6 +43,7 @@ import org.apache.fineract.infrastructure.core.service.DateUtils;
 import org.apache.fineract.infrastructure.core.service.MathUtil;
 import org.apache.fineract.infrastructure.jobs.exception.JobExecutionException;
 import org.apache.fineract.infrastructure.security.service.PlatformSecurityContext;
+import org.apache.fineract.portfolio.PortfolioProductType;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountSummaryData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionData;
@@ -55,6 +58,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class SavingsSchedularInterestPoster {
 
     private static final String SAVINGS_TRANSACTION_IDENTIFIER = "S";
+    // Seam Financials: entity_type_enum is the portfolio product type (2, savings) on both lines, as the accounting
+    // processors write it; the job wrote the journal entry type there, so its credit lines said 1 (loan).
+    private static final long SAVINGS_ENTITY_TYPE = PortfolioProductType.SAVING.getValue().longValue();
 
     private final SavingsAccountWritePlatformService savingsAccountWritePlatformService;
     private final JdbcTemplate jdbcTemplate;
@@ -136,9 +142,9 @@ public class SavingsSchedularInterestPoster {
                                         currencyCode, SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),
                                         savingsAccountTransactionData.getId(), null, false, null, false,
                                         savingsAccountTransactionData.getTransactionDate(), JournalEntryType.CREDIT.getValue().longValue(),
-                                        savingsAccountTransactionData.getAmount(), null, JournalEntryType.CREDIT.getValue().longValue(),
-                                        savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO,
-                                        null, savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
+                                        savingsAccountTransactionData.getAmount(), null, SAVINGS_ENTITY_TYPE, savingsAccountData.getId(),
+                                        auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO, null,
+                                        savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
                                         DateUtils.getBusinessLocalDate() });
 
                         paramsForGLInsertion
@@ -146,12 +152,14 @@ public class SavingsSchedularInterestPoster {
                                         currencyCode, SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId().toString(),
                                         savingsAccountTransactionData.getId(), null, false, null, false,
                                         savingsAccountTransactionData.getTransactionDate(), JournalEntryType.DEBIT.getValue().longValue(),
-                                        savingsAccountTransactionData.getAmount(), null, JournalEntryType.DEBIT.getValue().longValue(),
-                                        savingsAccountData.getId(), auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO,
-                                        null, savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
+                                        savingsAccountTransactionData.getAmount(), null, SAVINGS_ENTITY_TYPE, savingsAccountData.getId(),
+                                        auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO, null,
+                                        savingsAccountTransactionData.getTransactionDate(), null, userId, userId,
                                         DateUtils.getBusinessLocalDate() });
                     }
 
+                } else if (isReversedByThisRun(savingsAccountData, savingsAccountTransactionData)) {
+                    addJournalEntryReversals(paramsForGLInsertion, savingsAccountData, savingsAccountTransactionData, currencyCode, userId);
                 }
             }
         }
@@ -159,6 +167,41 @@ public class SavingsSchedularInterestPoster {
         if (paramsForGLInsertion != null && !paramsForGLInsertion.isEmpty()) {
             this.jdbcTemplate.batchUpdate(queryForJGLUpdate, paramsForGLInsertion);
         }
+    }
+
+    // Seam Financials: an existing posting the interest calculation reversed in this run (to replace it with a
+    // corrected one) had its is_reversed flag updated but kept its journal entries, so the savings control account
+    // kept the old interest on top of the new posting. Book the opposite of what is still outstanding on each GL
+    // account for it, as a reversal through the accounting processors does, dated like the transaction. Transactions
+    // the account already had reversed before this run are left alone.
+    private static boolean isReversedByThisRun(final SavingsAccountData savingsAccountData,
+            final SavingsAccountTransactionData savingsAccountTransactionData) {
+        return savingsAccountTransactionData.getId() != null && savingsAccountTransactionData.isReversed()
+                && !savingsAccountData.getExistingReversedTransactionIds().contains(savingsAccountTransactionData.getId());
+    }
+
+    private void addJournalEntryReversals(final List<Object[]> paramsForGLInsertion, final SavingsAccountData savingsAccountData,
+            final SavingsAccountTransactionData savingsAccountTransactionData, final String currencyCode, final Long userId) {
+        final String transactionId = SAVINGS_TRANSACTION_IDENTIFIER + savingsAccountTransactionData.getId();
+        final Map<Long, BigDecimal> debitMinusCreditByAccount = new LinkedHashMap<>();
+        for (final Map<String, Object> entry : this.jdbcTemplate.queryForList(
+                "SELECT account_id, type_enum, amount FROM acc_gl_journal_entry WHERE transaction_id = ? ORDER BY id", transactionId)) {
+            final BigDecimal amount = (BigDecimal) entry.get("amount");
+            final boolean debit = ((Number) entry.get("type_enum")).intValue() == JournalEntryType.DEBIT.getValue();
+            debitMinusCreditByAccount.merge(((Number) entry.get("account_id")).longValue(), debit ? amount : amount.negate(),
+                    BigDecimal::add);
+        }
+        final OffsetDateTime auditDatetime = DateUtils.getAuditOffsetDateTime();
+        debitMinusCreditByAccount.forEach((accountId, outstanding) -> {
+            if (outstanding.signum() != 0) {
+                final JournalEntryType type = outstanding.signum() > 0 ? JournalEntryType.CREDIT : JournalEntryType.DEBIT;
+                paramsForGLInsertion.add(new Object[] { accountId, savingsAccountData.getOfficeId(), null, currencyCode, transactionId,
+                        savingsAccountTransactionData.getId(), null, false, null, false, savingsAccountTransactionData.getTransactionDate(),
+                        type.getValue().longValue(), outstanding.abs(), null, SAVINGS_ENTITY_TYPE, savingsAccountData.getId(),
+                        auditDatetime, auditDatetime, false, BigDecimal.ZERO, BigDecimal.ZERO, null,
+                        savingsAccountTransactionData.getTransactionDate(), null, userId, userId, DateUtils.getBusinessLocalDate() });
+            }
+        });
     }
 
     private String batchQueryForJournalEntries() {

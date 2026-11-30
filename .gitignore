@@ -38,3 +38,6 @@ gradleExp/
 
 # Seam Financials deploy build context
 /seam/deploy/web/browser
+
+# Python bytecode (seed tools)
+__pycache__/

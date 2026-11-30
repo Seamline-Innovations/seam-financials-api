@@ -64,8 +64,11 @@ import org.apache.fineract.portfolio.account.service.AccountTransfersReadPlatfor
 import org.apache.fineract.portfolio.charge.domain.ChargeRepositoryWrapper;
 import org.apache.fineract.portfolio.note.domain.NoteRepository;
 import org.apache.fineract.portfolio.paymentdetail.service.PaymentDetailWritePlatformService;
+import org.apache.fineract.portfolio.savings.SavingsAccountTransactionType;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountChargeDataValidator;
+import org.apache.fineract.portfolio.savings.data.SavingsAccountData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountDataValidator;
+import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionData;
 import org.apache.fineract.portfolio.savings.data.SavingsAccountTransactionDataValidator;
 import org.apache.fineract.portfolio.savings.domain.DepositAccountOnHoldTransactionRepository;
 import org.apache.fineract.portfolio.savings.domain.GSIMRepositoy;
@@ -530,6 +533,42 @@ class SavingsAccountWritePlatformServiceJpaRepositoryImplTest {
 
         verify(savingsAccount).undoTransaction(31L);
         verify(savingsAccountTransactionRepository, never()).findByRefNo(any());
+    }
+
+    // Seam Financials: the Post Interest For Savings job books a cash-based interest posting Dr Interest on Savings /
+    // Cr Savings Control, as a manual posting is; it debited Interest Payable, which a cash-based product does not map
+    @Test
+    void selectAccountId_cashBasedInterestPosting_debitsInterestOnSavings() {
+        SavingsAccountTransactionData posting = interestPostingData();
+        service.selectAccountId(posting, savingsAccountDataWithGlAccounts(true));
+
+        assertThat(posting.getAccountDebit()).isEqualTo(5100L);
+        assertThat(posting.getAccountCredit()).isEqualTo(2100L);
+    }
+
+    @Test
+    void selectAccountId_accrualInterestPosting_debitsInterestPayable() {
+        SavingsAccountTransactionData posting = interestPostingData();
+        service.selectAccountId(posting, savingsAccountDataWithGlAccounts(false));
+
+        assertThat(posting.getAccountDebit()).isEqualTo(2200L);
+        assertThat(posting.getAccountCredit()).isEqualTo(2100L);
+    }
+
+    private static SavingsAccountTransactionData interestPostingData() {
+        return SavingsAccountTransactionData.create(null,
+                SavingsEnumerations.transactionType(SavingsAccountTransactionType.INTEREST_POSTING), null, 1L, null,
+                LocalDate.of(2026, 1, 1), null, BigDecimal.TEN, null, BigDecimal.TEN, false, LocalDate.of(2026, 1, 1), false,
+                BigDecimal.ZERO, null);
+    }
+
+    private static SavingsAccountData savingsAccountDataWithGlAccounts(boolean cashBased) {
+        SavingsAccountData savingsAccountData = mock(SavingsAccountData.class);
+        when(savingsAccountData.isCashBasedAccountingEnabledOnSavingsProduct()).thenReturn(cashBased);
+        when(savingsAccountData.getGlAccountIdForInterestOnSavings()).thenReturn(5100L);
+        when(savingsAccountData.getGlAccountIdForSavingsControl()).thenReturn(2100L);
+        when(savingsAccountData.getGlAccountIdForInterestPayable()).thenReturn(2200L);
+        return savingsAccountData;
     }
 
     private static SavingsAccountTransaction transaction(Long id, String refNo, SavingsAccount savingsAccount,

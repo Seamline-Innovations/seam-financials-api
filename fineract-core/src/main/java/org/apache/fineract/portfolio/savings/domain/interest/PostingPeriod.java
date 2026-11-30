@@ -185,7 +185,11 @@ public final class PostingPeriod {
             if (transaction.fallsWithin(periodInterval)) {
                 // the balance of the transaction falls entirely within this
                 // period so no need to do any cropping/bounding
-                final EndOfDayBalance endOfDayBalance = transaction.toEndOfDayBalance(openingDayBalance);
+                // Seam Financials: from the transaction amounts, as createFrom does, so interest already
+                // posted is not counted on top of the compounded interest
+                // (SavingsAccountTransactionData#toEndOfDayBalanceFromAmount)
+                final EndOfDayBalance endOfDayBalance = isAllowOverdraft ? transaction.toEndOfDayBalance(openingDayBalance)
+                        : transaction.toEndOfDayBalanceFromAmount(openingDayBalance);
                 accountEndOfDayBalances.add(endOfDayBalance);
 
                 openingDayBalance = endOfDayBalance.closingBalance();
