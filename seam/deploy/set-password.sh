@@ -34,28 +34,10 @@ if (( ${#pw} < 12 || ${#pw} > 50 )) || [[ $pw != *[A-Z]* || $pw != *[a-z]* || $p
   echo "no spaces, and no character twice in a row (e.g. 'ss' or '11'). Nothing was changed."
   exit 1
 fi
-# First, while Fineract's default sign-in still works: the services' own account (M-Pesa callbacks post with it). Its password is
-# generated on the droplet and kept only in the Kubernetes secret seamfin-service-account.
-ssh root@$host 'bash -s' <<'REMOTE'
-set -euo pipefail
-k() { k3s kubectl -n seamfinancials "$@"; }
-if k get secret seamfin-service-account >/dev/null 2>&1; then echo "Service account already set up."; exit 0; fi
-# Fineract's policy: 12-50 characters, upper, lower, digit and special character, no spaces, no character twice in a row.
-pw=$(python3 -I -c '
-import secrets, string
-sets = [string.ascii_uppercase, string.ascii_lowercase, string.digits, "!#%+-.=@^_~"]
-alphabet = "".join(sets)
-while True:
-    p = "".join(secrets.choice(alphabet) for _ in range(32))
-    if all(any(c in s for c in p) for s in sets) and all(a != b for a, b in zip(p, p[1:])):
-        print(p); break')
-body=$(PW="$pw" python3 -I -c 'import json, os; p = os.environ["PW"]; print(json.dumps({"username": "seam-services", "firstname": "Seam", "lastname": "Services", "email": "services@seamfinancials.invalid", "officeId": 1, "roles": [1], "sendPasswordToEmail": False, "passwordNeverExpires": True, "password": p, "repeatPassword": p}))')
-printf '%s' "$body" | k exec -i deploy/web -- curl -sS -f -o /dev/null -X POST -u mifos:password \
-  -H 'Fineract-Platform-TenantId: default' -H 'Content-Type: application/json' --data-binary @- \
-  http://fineract:8080/fineract-provider/api/v1/users
-k create secret generic seamfin-service-account --from-literal=username=seam-services --from-literal=password="$pw" >/dev/null
-echo "Service account created."
-REMOTE
+# Fineract also ships 'interopUser', a super user with the same public default password: retire it. M-Pesa callbacks
+# need no account of ours; they post as Fineract's own 'system' user, whose role allows only that.
+ssh root@$host "k3s kubectl -n seamfinancials exec deploy/web -- curl -sS -o /dev/null -X DELETE -u mifos:password \
+    -H 'Fineract-Platform-TenantId: default' http://fineract:8080/fineract-provider/api/v1/users/3" || true
 
 printf '%s' "$pw" | python3 -I -c '
 import json, sys
