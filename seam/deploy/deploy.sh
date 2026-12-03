@@ -22,7 +22,10 @@ if [[ "${2:-}" != --no-build ]]; then
   docker load -q -i custom/docker/build/jib-image.tar | awk '{print $NF}' | head -1 | xargs -I{} docker tag {} seamfin-api:demo
   echo "Building the web app"
   (cd $webapp && python3 -I seam/rebrand.py && NODE_OPTIONS=--max-old-space-size=8192 npx ng build --configuration production --output-path=dist-seam >/dev/null)
+  echo "Building the member portal (served at /member/)"
+  (cd $webapp && npx ng build member-portal --configuration production >/dev/null)
   rm -rf seam/deploy/web/browser && cp -R $webapp/dist-seam/browser seam/deploy/web/browser
+  cp -R $webapp/dist-member/browser seam/deploy/web/browser/member
   docker buildx build --platform linux/amd64 -q -t seamfin-web:demo --load seam/deploy/web >/dev/null
   rm -rf seam/deploy/web/browser
 fi
