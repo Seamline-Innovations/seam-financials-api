@@ -298,6 +298,9 @@ public class PaymentPoster {
         body.put("dateFormat", "yyyy-MM-dd");
         body.put("locale", "en");
         body.put("transactionDate", date);
+        if (line.getKind() == LineKind.SHARE_PURCHASE) {
+            return buyShares(p, line, note);
+        }
         CommandWrapper wrapper;
         if (line.getKind() == LineKind.LOAN_REPAYMENT || line.getKind() == LineKind.SAVINGS_DEPOSIT) {
             body.put("transactionAmount", line.getAmount());
@@ -333,6 +336,56 @@ public class PaymentPoster {
             throw new IllegalStateException("Fineract did not return the transaction id for " + line.getLabel() + ".");
         }
         return id;
+    }
+
+    /**
+     * Whole shares through Fineract's own commands: apply for additional shares, then approve that purchase (Fineract
+     * posts Dr share product fund source, Cr share suspense, then Cr share capital). The money came in through M-Pesa,
+     * so a journal moves the debit from the product's fund source GL to M-Pesa clearing. Returns the share purchase's
+     * id.
+     */
+    private String buyShares(MpesaPayment p, PostingLine line, String note) {
+        BigDecimal price = directory.shareUnitPrice(line.getAccountId());
+        BigDecimal[] split = line.getAmount().divideAndRemainder(price);
+        if (split[1].signum() != 0 || split[0].signum() <= 0) {
+            throw new IllegalStateException("KES " + line.getAmount().toPlainString() + " is not a whole number of shares at KES "
+                    + price.toPlainString() + " each.");
+        }
+        long shares = split[0].longValueExact();
+        String date = p.getPaidOn().toString();
+        Map<String, Object> apply = new LinkedHashMap<>();
+        apply.put("dateFormat", "yyyy-MM-dd");
+        apply.put("locale", "en");
+        apply.put("requestedDate", date);
+        apply.put("requestedShares", shares);
+        CommandProcessingResult applied = runCommand(new CommandWrapperBuilder()
+                .createAccountCommand("share", line.getAccountId(), "applyadditionalshares").withJson(gson.toJson(apply)).build());
+        Object purchase = applied.getChanges() == null ? null : applied.getChanges().get("additionalshares");
+        if (purchase == null) {
+            throw new IllegalStateException("Fineract did not return the share purchase for " + line.getLabel() + ".");
+        }
+        long purchaseId = ((Number) purchase).longValue();
+        Map<String, Object> approve = Map.of("requestedShares", List.of(Map.of("id", purchaseId)));
+        runCommand(new CommandWrapperBuilder().createAccountCommand("share", line.getAccountId(), "approveadditionalshares")
+                .withJson(gson.toJson(approve)).build());
+        Long fundSource = directory.shareFundSourceGlAccountId(line.getAccountId());
+        long clearing = directory.glAccountId(properties.getClearingGlCode());
+        if (fundSource != null && fundSource != clearing) {
+            long officeId = p.getClientId() == null ? properties.getSuspenseOfficeId()
+                    : directory.findById(p.getClientId()).map(MemberSummary::officeId).orElse(properties.getSuspenseOfficeId());
+            Map<String, Object> journal = new LinkedHashMap<>();
+            journal.put("dateFormat", "yyyy-MM-dd");
+            journal.put("locale", "en");
+            journal.put("transactionDate", date);
+            journal.put("officeId", officeId);
+            journal.put("currencyCode", properties.getCurrency());
+            journal.put("referenceNumber", p.getReceipt());
+            journal.put("comments", MpesaStore.clip("Share purchase " + line.getAccountNo() + " paid by " + note, 500));
+            journal.put("debits", List.of(Map.of("glAccountId", clearing, "amount", line.getAmount())));
+            journal.put("credits", List.of(Map.of("glAccountId", fundSource, "amount", line.getAmount())));
+            runCommand(new CommandWrapperBuilder().createJournalEntry().withJson(gson.toJson(journal)).build());
+        }
+        return String.valueOf(purchaseId);
     }
 
     /**

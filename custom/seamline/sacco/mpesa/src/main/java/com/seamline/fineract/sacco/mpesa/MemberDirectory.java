@@ -34,6 +34,8 @@ import org.springframework.jdbc.core.RowMapper;
 public class MemberDirectory {
 
     private static final int ACTIVE = 300;
+    /** Share capital product short name (conventions.md). */
+    public static final String SHARE_PRODUCT = "SHC";
     private static final String CLIENT = "SELECT c.id, c.external_id, c.display_name, c.mobile_no, c.office_id FROM m_client c ";
     private static final RowMapper<MemberSummary> MEMBER = (rs, i) -> new MemberSummary(rs.getLong("id"), rs.getString("external_id"),
             rs.getString("display_name"), rs.getString("mobile_no"), rs.getLong("office_id"));
@@ -92,8 +94,14 @@ public class MemberDirectory {
                 + "ORDER BY s.id",
                 (rs, i) -> new SavingsInfo(rs.getLong("id"), rs.getString("account_no"), rs.getString("name"), rs.getString("short_name")),
                 member.clientId(), ACTIVE);
+        ShareInfo shares = jdbc.query("SELECT sh.id, sh.account_no, p.name, p.unit_price FROM m_share_account sh "
+                + "JOIN m_share_product p ON p.id = sh.product_id WHERE sh.client_id = ? AND sh.status_enum = ? AND p.short_name = ? "
+                + "ORDER BY sh.id LIMIT 1",
+                (rs, i) -> new ShareInfo(rs.getLong("id"), rs.getString("account_no"), rs.getString("name"),
+                        rs.getBigDecimal("unit_price")),
+                member.clientId(), ACTIVE, SHARE_PRODUCT).stream().findFirst().orElse(null);
         return new MemberAccounts(member.clientId(), member.memberNumber() == null ? "" : member.memberNumber(), member.name(),
-                member.officeId(), loans, savings);
+                member.officeId(), loans, savings, shares);
     }
 
     /**
@@ -131,6 +139,9 @@ public class MemberDirectory {
                 d -> list.add(new PaymentTarget(n + "-D", "BOSA deposits (" + d.accountNo() + ")", "deposits", d.id(), d.accountNo())));
         accounts.fosaSavings().ifPresent(
                 s -> list.add(new PaymentTarget(n + "-S", "FOSA savings (" + s.accountNo() + ")", "savings", s.id(), s.accountNo())));
+        accounts.shares().ifPresent(sh -> list.add(new PaymentTarget(n + "-SH",
+                "Share capital (" + sh.accountNo() + ", KES " + String.format(java.util.Locale.ROOT, "%,.0f", sh.unitPrice()) + " a share)",
+                "shares", sh.id(), sh.accountNo())));
         for (LoanInfo l : accounts.loansOldestFirst()) {
             String overdue = l.overdue().signum() > 0 ? ", KES " + String.format(java.util.Locale.ROOT, "%,.0f", l.overdue()) + " overdue"
                     : "";
@@ -152,6 +163,25 @@ public class MemberDirectory {
                         properties.getPaymentTypeName())
                 .stream().findFirst().orElseThrow(() -> new IllegalStateException("Fineract has no payment type named \""
                         + properties.getPaymentTypeName() + "\": add it under Organisation > Payment Types."));
+    }
+
+    /** The share product's unit price for this share account. */
+    public BigDecimal shareUnitPrice(long shareAccountId) {
+        return jdbc
+                .query("SELECT p.unit_price FROM m_share_account sh JOIN m_share_product p ON p.id = sh.product_id WHERE sh.id = ?",
+                        (rs, i) -> rs.getBigDecimal(1), shareAccountId)
+                .stream().findFirst().orElseThrow(() -> new IllegalStateException("Fineract has no share account " + shareAccountId + "."));
+    }
+
+    /**
+     * The GL account the share product debits when shares are bought (its "share reference", fund source), or null when
+     * the product has no accounting.
+     */
+    public Long shareFundSourceGlAccountId(long shareAccountId) {
+        return jdbc.query(
+                "SELECT m.gl_account_id FROM m_share_account sh JOIN acc_product_mapping m ON m.product_id = sh.product_id "
+                        + "AND m.product_type = 4 AND m.financial_account_type = 1 WHERE sh.id = ?",
+                (rs, i) -> rs.getLong(1), shareAccountId).stream().findFirst().orElse(null);
     }
 
     public long glAccountId(String glCode) {

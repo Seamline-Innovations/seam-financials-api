@@ -23,9 +23,17 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-/** A member's active accounts. */
+/** A member's active accounts; {@code shareAccount} is null when the member has no active share capital account. */
 public record MemberAccounts(long clientId, String memberNumber, String name, long officeId, List<LoanInfo> loans,
-        List<SavingsInfo> savings) {
+        List<SavingsInfo> savings, ShareInfo shareAccount) {
+
+    public MemberAccounts(long clientId, String memberNumber, String name, long officeId, List<LoanInfo> loans, List<SavingsInfo> savings) {
+        this(clientId, memberNumber, name, officeId, loans, savings, null);
+    }
+
+    public Optional<ShareInfo> shares() {
+        return Optional.ofNullable(shareAccount);
+    }
 
     public Optional<SavingsInfo> deposits() {
         return byShortName("BDEP");

@@ -21,6 +21,11 @@ package com.seamline.fineract.sacco.mpesa;
 /** The Fineract transaction a posting line becomes. */
 public enum LineKind {
     LOAN_REPAYMENT, SAVINGS_DEPOSIT,
+    /**
+     * Share capital: Fineract's apply-additional-shares then approve (whole shares at the product's unit price), and a
+     * journal moving the debit from the share product's fund source GL to M-Pesa clearing.
+     */
+    SHARE_PURCHASE,
     /** Journal: Dr M-Pesa clearing (1120), Cr M-Pesa suspense (2200). */
     SUSPENSE_IN,
     /** Journal: Dr M-Pesa suspense (2200), Cr M-Pesa clearing (1120), when the receipt is allocated. */

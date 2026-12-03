@@ -49,6 +49,8 @@ public final class AllocationPlanner {
                     .orElseGet(() -> AllocationPlan.suspense(member.memberNumber() + " has no active BOSA deposits account."));
             case SAVINGS -> member.fosaSavings().map(s -> new AllocationPlan(List.of(deposit(s, amount)), null))
                     .orElseGet(() -> AllocationPlan.suspense(member.memberNumber() + " has no active FOSA savings account."));
+            case SHARES -> member.shares().map(sh -> sharesThenRest(amount, sh, member))
+                    .orElseGet(() -> AllocationPlan.suspense(member.memberNumber() + " has no active share capital account."));
             case OLDEST_LOAN -> member.loansOldestFirst().stream().findFirst().map(l -> loanThenRest(amount, l, member))
                     .orElseGet(() -> AllocationPlan.suspense(member.memberNumber() + " has no active loan."));
             case ACCOUNT_NUMBER -> specific(amount, member, accountId, accountType);
@@ -116,6 +118,34 @@ public final class AllocationPlanner {
             lines.add(repay(loan, outstanding, null));
         }
         lines.add(deposit(rest.get(), amount.subtract(outstanding)));
+        return new AllocationPlan(lines, null);
+    }
+
+    /**
+     * Shares are bought whole at the product's unit price; what is left (less than one share) goes to BOSA deposits
+     * (else FOSA savings). With nowhere to put the rest, the payment waits in suspense for a person.
+     */
+    private static AllocationPlan sharesThenRest(BigDecimal amount, ShareInfo shares, MemberAccounts member) {
+        BigDecimal price = shares.unitPrice();
+        if (price == null || price.signum() <= 0) {
+            return AllocationPlan.suspense("the share product has no unit price.");
+        }
+        BigDecimal whole = amount.divideToIntegralValue(price);
+        BigDecimal toShares = money(whole.multiply(price));
+        BigDecimal rest = amount.subtract(toShares);
+        Optional<SavingsInfo> restAccount = member.deposits().or(member::fosaSavings);
+        if (rest.signum() > 0 && restAccount.isEmpty()) {
+            return AllocationPlan.suspense("KES " + rest.toPlainString() + " is less than a share and " + member.memberNumber()
+                    + " has no deposits or savings account for it.");
+        }
+        List<PlannedLine> lines = new ArrayList<>();
+        if (toShares.signum() > 0) {
+            lines.add(new PlannedLine(LineKind.SHARE_PURCHASE, shares.id(), shares.accountNo(),
+                    shares.productName() + " " + shares.accountNo() + " (" + whole.toBigInteger() + " shares)", toShares));
+        }
+        if (rest.signum() > 0) {
+            lines.add(deposit(restAccount.get(), rest));
+        }
         return new AllocationPlan(lines, null);
     }
 

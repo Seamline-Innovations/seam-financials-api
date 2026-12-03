@@ -31,8 +31,10 @@ public record AccountReference(TargetKind kind, String normalised, String member
     public static final String LOAN = "LOAN";
     public static final String SAVINGS = "SAVINGS";
 
-    /** Member number (M + 4 to 6 digits) with an optional -D/-S/-L suffix; the dash is optional ("M1001D"). */
-    private static final Pattern MEMBER = Pattern.compile("^(M[0-9]{4,6})(?:-?([DSL]))?$");
+    /**
+     * Member number (M + 4 to 6 digits) with an optional -D/-S/-SH/-L suffix; the dash is optional ("M1001D").
+     */
+    private static final Pattern MEMBER = Pattern.compile("^(M[0-9]{4,6})(?:-?(SH|[DSL]))?$");
     /**
      * A Fineract account number: digits (Fineract pads them to nine). Loans and savings are numbered separately, so the
      * same digits can name one of each: L or S in front says which (the staff screens always send it).
@@ -51,6 +53,7 @@ public record AccountReference(TargetKind kind, String normalised, String member
             TargetKind kind = switch (suffix) {
                 case "D" -> TargetKind.DEPOSITS;
                 case "S" -> TargetKind.SAVINGS;
+                case "SH" -> TargetKind.SHARES;
                 case "L" -> TargetKind.OLDEST_LOAN;
                 default -> TargetKind.MEMBER_DEFAULT;
             };

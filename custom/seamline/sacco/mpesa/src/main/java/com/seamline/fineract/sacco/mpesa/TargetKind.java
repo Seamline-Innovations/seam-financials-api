@@ -26,6 +26,8 @@ public enum TargetKind {
     DEPOSITS,
     /** M1001-S: FOSA savings. */
     SAVINGS,
+    /** M1001-SH: share capital (whole shares; any part of a share goes to BOSA deposits). */
+    SHARES,
     /** M1001-L: the member's oldest active loan. */
     OLDEST_LOAN,
     /** A Fineract loan or savings account number. */

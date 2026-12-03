@@ -147,4 +147,40 @@ class AllocationPlannerTest {
         assertTrue(AllocationPlanner.plan(BigDecimal.ZERO, TargetKind.DEPOSITS, member(List.of(), List.of(BDEP)), null).isSuspense());
         assertTrue(AllocationPlanner.plan(bd("10"), TargetKind.UNKNOWN, member(List.of(), List.of(BDEP)), null).isSuspense());
     }
+
+    private static final ShareInfo SHC = new ShareInfo(30, "000000030", "Share Capital", bd("100"));
+
+    @Test
+    void shares_take_whole_shares_and_the_rest_goes_to_deposits() {
+        MemberAccounts m = new MemberAccounts(1, "M1001", "Jane Wanjiru", 1, List.of(OLD), List.of(FSAV, BDEP), SHC);
+        AllocationPlan plan = AllocationPlanner.plan(bd("1050"), TargetKind.SHARES, m, null);
+        assertFalse(plan.isSuspense());
+        assertEquals(2, plan.lines().size());
+        assertEquals(LineKind.SHARE_PURCHASE, plan.lines().get(0).kind());
+        assertEquals(30L, plan.lines().get(0).accountId());
+        assertEquals(0, plan.lines().get(0).amount().compareTo(bd("1000")));
+        assertEquals(10L, plan.lines().get(1).accountId());
+        assertEquals(0, plan.lines().get(1).amount().compareTo(bd("50")));
+        assertSumsTo(plan, "1050");
+
+        AllocationPlan exact = AllocationPlanner.plan(bd("2000"), TargetKind.SHARES, m, null);
+        assertEquals(1, exact.lines().size());
+        assertEquals(LineKind.SHARE_PURCHASE, exact.lines().get(0).kind());
+    }
+
+    @Test
+    void shares_without_a_share_account_or_a_home_for_the_rest_wait_in_suspense() {
+        assertTrue(AllocationPlanner.plan(bd("1000"), TargetKind.SHARES, member(List.of(), List.of(BDEP)), null).isSuspense());
+        MemberAccounts sharesOnly = new MemberAccounts(1, "M1001", "Jane Wanjiru", 1, List.of(), List.of(), SHC);
+        assertTrue(AllocationPlanner.plan(bd("150"), TargetKind.SHARES, sharesOnly, null).isSuspense());
+        assertFalse(AllocationPlanner.plan(bd("300"), TargetKind.SHARES, sharesOnly, null).isSuspense());
+    }
+
+    @Test
+    void staff_targets_offer_share_capital() {
+        MemberAccounts m = new MemberAccounts(1, "M1001", "Jane Wanjiru", 1, List.of(), List.of(BDEP), SHC);
+        List<PaymentTarget> targets = MemberDirectory.targets(m);
+        assertEquals(List.of("M1001", "M1001-D", "M1001-SH"), targets.stream().map(PaymentTarget::reference).toList());
+        assertEquals(TargetKind.SHARES, AccountReference.parse(targets.get(2).reference()).kind());
+    }
 }

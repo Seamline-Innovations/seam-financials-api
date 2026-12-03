@@ -128,4 +128,14 @@
             WHERE u.username = 'system' AND r.name = 'Seam M-Pesa posting (system)';
         </sql>
     </changeSet>
+
+    <!-- Paybill account M1001-SH (and the member portal) buy share capital: the posting role may apply for and approve additional shares. -->
+    <changeSet author="seamline" id="seam-mpesa-4">
+        <sql>
+            INSERT INTO m_role_permission (role_id, permission_id)
+            SELECT r.id, p.id FROM m_role r, m_permission p
+            WHERE r.name = 'Seam M-Pesa posting (system)' AND p.code IN ('APPLYADDITIONALSHARES_SHAREACCOUNT', 'APPROVEADDITIONALSHARES_SHAREACCOUNT')
+            AND NOT EXISTS (SELECT 1 FROM m_role_permission x WHERE x.role_id = r.id AND x.permission_id = p.id);
+        </sql>
+    </changeSet>
 </databaseChangeLog>

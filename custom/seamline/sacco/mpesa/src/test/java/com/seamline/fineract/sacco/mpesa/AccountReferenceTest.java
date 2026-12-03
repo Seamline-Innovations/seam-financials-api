@@ -31,7 +31,7 @@ class AccountReferenceTest {
     @ParameterizedTest
     @CsvSource({ "M1001,MEMBER_DEFAULT,M1001", "m1001,MEMBER_DEFAULT,M1001", "' M 1001 ',MEMBER_DEFAULT,M1001", "M1001-D,DEPOSITS,M1001",
             "m1001-d,DEPOSITS,M1001", "M1001D,DEPOSITS,M1001", "M1001-S,SAVINGS,M1001", "M1001 - L,OLDEST_LOAN,M1001",
-            "M123456-L,OLDEST_LOAN,M123456" })
+            "M123456-L,OLDEST_LOAN,M123456", "M1001-SH,SHARES,M1001", "m1001 sh,SHARES,M1001", "M1001SH,SHARES,M1001" })
     void member_numbers_and_suffixes(String text, TargetKind kind, String member) {
         AccountReference r = AccountReference.parse(text);
         assertEquals(kind, r.kind());
@@ -59,8 +59,8 @@ class AccountReferenceTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = { "M100", "M1001-X", "M1001-DD", "X1001", "ABC", "M1001234", "1001-D", "M-1001", "0712345678x", "X000000006",
-            "L" })
+    @ValueSource(strings = { "M100", "M1001-X", "M1001-DD", "M1001-SHH", "M1001-HS", "X1001", "ABC", "M1001234", "1001-D", "M-1001",
+            "0712345678x", "X000000006", "L" })
     void anything_else_is_unknown(String text) {
         assertEquals(TargetKind.UNKNOWN, AccountReference.parse(text).kind());
     }
