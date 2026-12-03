@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+    Licensed to the Apache Software Foundation (ASF) under one
+    or more contributor license agreements. See the NOTICE file
+    distributed with this work for additional information
+    regarding copyright ownership. The ASF licenses this file
+    to you under the Apache License, Version 2.0 (the
+    "License"); you may not use this file except in compliance
+    with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing,
+    software distributed under the License is distributed on an
+    "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the
+    specific language governing permissions and limitations
+    under the License.
+
+-->
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.1.xsd">
+    <!--
+        Seam Financials member portal: each member's access (PIN hash, lockout), their sign-in sessions (only the token's SHA-256),
+        an audit trail, and which member started each M-Pesa payment prompt from the portal.
+    -->
+    <changeSet author="seamline" id="seam-portal-1">
+        <createTable tableName="seam_portal_access">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="client_id" type="BIGINT"><constraints nullable="false" unique="true" uniqueConstraintName="uq_seam_portal_access_client" foreignKeyName="fk_seam_portal_access_client" references="m_client(id)"/></column>
+            <column name="pin_hash" type="VARCHAR(100)"/>
+            <column name="must_change_pin" type="BOOLEAN" defaultValueBoolean="true"><constraints nullable="false"/></column>
+            <column name="enabled" type="BOOLEAN" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="failed_attempts" type="INT" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="locked_until" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="last_sign_in" type="TIMESTAMP WITH TIME ZONE"/>
+            <column name="issued_by" type="VARCHAR(100)"/>
+            <column name="issued_on" type="TIMESTAMP WITH TIME ZONE"/>
+        </createTable>
+
+        <createTable tableName="seam_portal_session">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="token_hash" type="VARCHAR(64)"><constraints nullable="false" unique="true" uniqueConstraintName="uq_seam_portal_session_token"/></column>
+            <column name="client_id" type="BIGINT"><constraints nullable="false" foreignKeyName="fk_seam_portal_session_client" references="m_client(id)"/></column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="last_seen_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="seam_portal_session" indexName="ix_seam_portal_session_client"><column name="client_id"/></createIndex>
+
+        <createTable tableName="seam_portal_audit">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <!-- Null when a sign-in names no member (the member number typed is not kept). -->
+            <column name="client_id" type="BIGINT"/>
+            <column name="event" type="VARCHAR(40)"><constraints nullable="false"/></column>
+            <column name="at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+            <column name="ip" type="VARCHAR(64)"/>
+            <column name="detail" type="VARCHAR(200)"/>
+        </createTable>
+        <createIndex tableName="seam_portal_audit" indexName="ix_seam_portal_audit_client"><column name="client_id"/><column name="at"/></createIndex>
+
+        <!-- Which member started each payment prompt from the portal: GET pay/{id} answers only for the member's own. -->
+        <createTable tableName="seam_portal_payment">
+            <column autoIncrement="true" name="id" type="BIGINT"><constraints nullable="false" primaryKey="true"/></column>
+            <column name="payment_request_id" type="BIGINT"><constraints nullable="false" unique="true" uniqueConstraintName="uq_seam_portal_payment_request"/></column>
+            <column name="client_id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="target" type="VARCHAR(20)"><constraints nullable="false"/></column>
+            <column name="created_at" type="TIMESTAMP WITH TIME ZONE"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="seam_portal_payment" indexName="ix_seam_portal_payment_client"><column name="client_id"/></createIndex>
+    </changeSet>
+
+    <!-- Staff permissions for issuing and disabling members' portal access (ALL_FUNCTIONS covers all). -->
+    <changeSet author="seamline" id="seam-portal-2">
+        <insert tableName="m_permission"><column name="grouping" value="seam"/><column name="code" value="READ_SEAM_PORTALACCESS"/><column name="entity_name" value="SEAM_PORTALACCESS"/><column name="action_name" value="READ"/><column name="can_maker_checker" valueBoolean="false"/></insert>
+        <insert tableName="m_permission"><column name="grouping" value="seam"/><column name="code" value="ISSUEPIN_SEAM_PORTALACCESS"/><column name="entity_name" value="SEAM_PORTALACCESS"/><column name="action_name" value="ISSUEPIN"/><column name="can_maker_checker" valueBoolean="false"/></insert>
+        <insert tableName="m_permission"><column name="grouping" value="seam"/><column name="code" value="DISABLE_SEAM_PORTALACCESS"/><column name="entity_name" value="SEAM_PORTALACCESS"/><column name="action_name" value="DISABLE"/><column name="can_maker_checker" valueBoolean="false"/></insert>
+    </changeSet>
+
+    <!--
+        Loan requests from the portal run as Fineract's system user through Fineract's own commands (so validation, accounting and audit
+        apply). This role gives it only what a loan application with guarantors needs.
+    -->
+    <changeSet author="seamline" id="seam-portal-3">
+        <insert tableName="m_role">
+            <column name="name" value="Seam member portal (system)"/>
+            <column name="description" value="Lets Fineract's system user submit loan applications, with their guarantors, that members request in the member portal."/>
+            <column name="is_disabled" valueBoolean="false"/>
+        </insert>
+        <sql>
+            INSERT INTO m_role_permission (role_id, permission_id)
+            SELECT r.id, p.id FROM m_role r, m_permission p
+            WHERE r.name = 'Seam member portal (system)' AND p.code IN ('CREATE_LOAN', 'CREATE_GUARANTOR');
+            INSERT INTO m_appuser_role (appuser_id, role_id)
+            SELECT u.id, r.id FROM m_appuser u, m_role r
+            WHERE u.username = 'system' AND r.name = 'Seam member portal (system)';
+        </sql>
+    </changeSet>
+</databaseChangeLog>

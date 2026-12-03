@@ -18,16 +18,17 @@ import urllib.request
 
 ROLES = {
     "Teller": (
-        "Receives deposits, withdrawals and loan repayments at the counter and sends M-Pesa payment prompts.",
+        "Receives deposits, withdrawals and loan repayments at the counter, sends M-Pesa payment prompts and gives members their portal PIN.",
         [
             "READ_CLIENT", "READ_CLIENTIDENTIFIER", "READ_CLIENTIMAGE", "READ_DOCUMENT",
             "READ_SAVINGSACCOUNT", "DEPOSIT_SAVINGSACCOUNT", "WITHDRAWAL_SAVINGSACCOUNT",
             "READ_LOAN", "REPAYMENT_LOAN", "READ_GUARANTOR",
             "READ_SEAM_MPESA", "STKPUSH_SEAM_MPESA",
+            "READ_SEAM_PORTALACCESS", "ISSUEPIN_SEAM_PORTALACCESS",
         ],
     ),
     "Loans Officer": (
-        "Registers members, opens accounts and prepares loan applications with guarantors, collateral and documents.",
+        "Registers members, opens accounts, prepares loan applications with guarantors, collateral and documents, and manages members' portal access.",
         [
             "READ_CLIENT", "CREATE_CLIENT", "UPDATE_CLIENT",
             "READ_CLIENTIDENTIFIER", "CREATE_CLIENTIDENTIFIER", "UPDATE_CLIENTIDENTIFIER",
@@ -37,6 +38,7 @@ ROLES = {
             "READ_LOAN", "CREATE_LOAN", "UPDATE_LOAN", "READ_LOANPRODUCT", "READ_LOANNOTE", "CREATE_LOANNOTE",
             "READ_GUARANTOR", "CREATE_GUARANTOR", "UPDATE_GUARANTOR",
             "READ_COLLATERAL", "CREATE_COLLATERAL", "UPDATE_COLLATERAL",
+            "READ_SEAM_PORTALACCESS", "ISSUEPIN_SEAM_PORTALACCESS", "DISABLE_SEAM_PORTALACCESS",
             "READ_REPORT",
         ],
     ),

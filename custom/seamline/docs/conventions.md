@@ -92,6 +92,9 @@ securities, fixed deposits, property, reserves and retained earnings, external b
   - `M1001`: member's default allocation: overdue loan instalments first (oldest loan first), the rest to BOSA deposits.
   - `M1001-D` BOSA deposits; `M1001-S` FOSA savings; `M1001-L` the member's oldest active loan; a Fineract loan or savings account number
     goes straight to that account.
+  - `M1001-SH` share capital (the `SHC` account): whole shares at the product's unit price; any part of a share goes to BOSA deposits.
+    Posted as Fineract's apply-and-approve additional shares, with a journal moving the debit from the share product's fund source
+    (1110) to M-Pesa clearing (1120).
   - Anything else: M-Pesa suspense (GL 2200) until a person allocates it.
 - Every M-Pesa receipt number is posted at most once (unique key), with the receipt as the Fineract transaction's receipt number.
 - Callbacks (no sign-in; never contain the word "mpesa", which Daraja rejects in URLs), each with a secret path token:
@@ -102,7 +105,7 @@ securities, fixed deposits, property, reserves and retained earnings, external b
 
 ## Where the code lives
 
-- Backend: Fineract **custom modules** in this fork, `custom/seamline/sacco/<module>` (`checkoff`, `mpesa`, `sasra`), each following
+- Backend: Fineract **custom modules** in this fork, `custom/seamline/sacco/<module>` (`checkoff`, `mpesa`, `portal`, `sasra`), each following
   Fineract's custom-module pattern (see `custom/acme/note`): a Spring Boot auto-configuration ("starter"), JAX-RS resources, services,
   and its own Liquibase changelog under `db/custom-changelog/` with tables prefixed `seam_` (`seam_checkoff_*`, `seam_mpesa_*`,
   `seam_sasra_*`). Core Fineract files are not edited.

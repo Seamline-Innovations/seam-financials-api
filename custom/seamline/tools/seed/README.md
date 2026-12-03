@@ -67,7 +67,7 @@ The history is planned against a fixed date, `--as-of`, which defaults to 2026-1
 1. **Extra GL accounts.** Fineract requires these two; nothing else uses them.
    - **1900** "Inter-account Transfers Suspense - Loans" (asset): Fineract needs an asset account for transfers in suspense on loan products.
    - **2900** "Inter-account Transfers and Share Application Suspense" (liability): transfers in suspense for savings, and share purchases awaiting approval.
-2. **Share purchases post to 1110 (bank).** Share products allow only one reference account and can't map payment types. Only savings and loan transactions use the Check-off (1130) and M-Pesa (1120) payment types.
+2. **Share purchases post to 1110 (bank).** Share products allow only one reference account and can't map payment types. Only savings and loan transactions use the Check-off (1130) and M-Pesa (1120) payment types. Share purchases paid by M-Pesa (paybill account `M1001-SH`, or the member portal) are the exception: the M-Pesa module adds a journal moving each one's debit from 1110 to 1120.
 3. **Loans use cash-based accounting.** Interest is recognised when it is received, so 1350 Interest Receivable stays at zero. Loan appraisal, ledger and statement fees are booked as monthly summary journals to 4200, not as Fineract loan charges.
 4. **The 200-share paid-up rule is policy, not a product setting.** The SHC product minimum is 1 share, because members buy up to 200 over time. `monthly_shares` in the datatable drops to 0 once a member is fully paid up.
 5. **The dropdown column is `Employer_cd_Employer`.** Fineract names the `Employer` dropdown column this way, both when writing a row and when reading it back with `GET datatables/seam_member_employment/{clientId}`.
@@ -76,3 +76,14 @@ The history is planned against a fixed date, `--as-of`, which defaults to 2026-1
 8. **Arrears days.** A loan's `delinquent.delinquentDays` is returned only with `GET loans/{id}?associations=collection`. `delinquencyRange` (the SASRA band) comes back on a plain `GET`.
 9. **Savings interest.** The nightly "Post Interest For Savings" job did not post interest on back-dated accounts. The seed calls `postInterest` on each savings account instead, which posts completed years only.
 10. **Global configuration.** The seed turns on `allow-transactions-on-non-workingday`. It requires `allow-backdated-transaction-before-interest-posting` to be on, which is Fineract's default.
+
+## Member portal access (demo)
+
+The seed creates no portal access: a member can't sign in to the member portal (`/member/`) until staff issue a one-time PIN. Do this
+after Fineract runs the `portal` module (its changelog adds the permissions):
+
+1. Run `sacco_roles.py` again. Teller gets `READ_SEAM_PORTALACCESS` and `ISSUEPIN_SEAM_PORTALACCESS`, and Loans Officer also gets
+   `DISABLE_SEAM_PORTALACCESS`. Run it only after the deploy, because it stops on permission codes Fineract doesn't know yet.
+2. Open the demo member in the staff app and choose **Portal access**, then **Issue one-time PIN**. You can also call
+   `POST /fineract-provider/api/v1/seam/portal-access/{clientId}/issue-pin` as a signed-in staff user. The PIN is shown once.
+3. The member signs in at `/member/` with their member number (`M1001`) and that PIN. They must set their own PIN before anything else.
