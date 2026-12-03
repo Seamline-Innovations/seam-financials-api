@@ -92,6 +92,7 @@ spec:
             - { name: FINERACT_SERVER_SSL_ENABLED, value: "false" }
             - { name: FINERACT_SERVER_PORT, value: "8080" }
             - { name: FINERACT_NODE_ID, value: "1" }
+            - { name: SEAM_PORTAL_URL, value: "https://financials-demo.seamlineinnovations.com/member/" }
             - { name: FINERACT_HIKARI_DRIVER_SOURCE_CLASS_NAME, value: org.postgresql.Driver }
             - { name: FINERACT_HIKARI_JDBC_URL, value: "jdbc:postgresql://db:5432/fineract_tenants" }
             - { name: FINERACT_HIKARI_USERNAME, value: fineract }
